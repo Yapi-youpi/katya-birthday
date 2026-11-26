@@ -143,6 +143,8 @@ $('refuse-bill').addEventListener('click', () => {
   $('bill-dialog-text').textContent = 'Билл возмущён, но сделка сорвалась. Реальность в безопасности.';
   $('bill-outcome').textContent = 'Подсказка от Форда: ищи невидимые чернила по всему листу. Никому не доверяй — кроме своего чутья.';
   $('bill-note').textContent = 'Билл остался без сделки. Катя — без апокалипсиса. Отличный день.';
+  $('bill-dialog').close();
+  $('bill').focus({ preventScroll: true });
 });
 $('read-contract').addEventListener('click', () => {
   $('bill-outcome').textContent = 'Пункт 666: Билл получает портал, торт и право переименовать вторник. Кажется, стоит отказаться.';
