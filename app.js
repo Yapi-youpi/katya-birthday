@@ -7,10 +7,13 @@ function addSeal(name) {
   if (found.has(name)) return;
   found.add(name);
   document.querySelector(`[data-seal="${name}"]`).classList.add('found');
-  $('progress-text').textContent = `Найдено печатей: ${found.size} из 3`;
+  const sealNames = { cipher: 'расшифруй записку', uv: 'прояви три слова', wish: 'выбери желание в портале Форда' };
+  const remaining = Object.keys(sealNames).filter((key) => !found.has(key)).map((key) => sealNames[key]);
+  $('progress-text').textContent = `Найдено печатей: ${found.size} из 3` + (remaining.length ? `. Осталось: ${remaining.join('; ')}.` : '.');
   chime();
   if (found.size === 3 && !letterOpen) {
-    $('lock-note').textContent = 'Все печати на месте. Секретная страница доступна!';
+    $('lock-note').textContent = 'Все печати на месте! Открой последнюю страницу — письмо с поздравлением.';
+    $('letter-shortcut').hidden = false;
     $('open-letter').textContent = 'Прочитать поздравление';
     $('progress-text').textContent = 'Все три печати найдены! Поздравление ждёт ниже.';
   }
@@ -83,7 +86,7 @@ document.querySelectorAll('[data-wish]').forEach((button) => {
       option.setAttribute('aria-pressed', String(option === button));
     });
     document.querySelector('.portal').classList.add('active');
-    $('wish-result').textContent = wishes[button.dataset.wish];
+    $('wish-result').textContent = wishes[button.dataset.wish] + ' Третья печать — «Желание» — получена!';
     addSeal('wish');
   });
 });
@@ -124,19 +127,20 @@ function syncAudioButton() {
   $('sound').setAttribute('aria-pressed', String(playing));
   $('sound').textContent = playing ? 'Музыка: вкл.' : 'Музыка: выкл.';
 }
-$('sound').addEventListener('click', async () => {
-  if (audioBusy) return;
+async function startMusic() {
+  if (audioBusy || !themeAudio.paused) return;
   audioBusy = true;
   $('audio-status').hidden = true;
-  try {
-    if (themeAudio.paused) await themeAudio.play();
-    else themeAudio.pause();
-  } catch {
-    $('audio-status').textContent = 'Не удалось включить музыку. Попробуй ещё раз.';
+  try { await themeAudio.play(); }
+  catch {
+    $('audio-status').textContent = 'Не удалось включить музыку. Попробуй кнопку сверху.';
     $('audio-status').hidden = false;
-  } finally {
-    syncAudioButton(); audioBusy = false;
-  }
+  } finally { syncAudioButton(); audioBusy = false; }
+}
+$('open-case').addEventListener('click', startMusic);
+$('sound').addEventListener('click', () => {
+  if (themeAudio.paused) startMusic();
+  else { themeAudio.pause(); syncAudioButton(); }
 });
 themeAudio.addEventListener('play', syncAudioButton);
 themeAudio.addEventListener('pause', syncAudioButton);
