@@ -116,23 +116,34 @@ $('sky-button').addEventListener('click', () => {
   chime(); setTimeout(() => { skyBusy = false; }, 5000);
 });
 
-$('sound').addEventListener('click', () => {
-  const opening = $('music-panel').hidden;
-  $('music-panel').hidden = !opening;
-  $('sound').setAttribute('aria-expanded', String(opening));
-  if (opening && !$('music-frame').firstChild) {
-    const frame = document.createElement('iframe');
-    frame.src = 'https://www.youtube-nocookie.com/embed/xr6WClFQfuY?rel=0';
-    frame.title = 'Gravity Falls Theme Song — Disney Channel Animation';
-    frame.allow = 'autoplay; encrypted-media; picture-in-picture';
-    frame.allowFullscreen = true;
-    frame.referrerPolicy = 'strict-origin-when-cross-origin';
-    $('music-frame').appendChild(frame);
-  } else if (!opening) $('music-frame').replaceChildren();
+const themeAudio = $('theme-audio');
+themeAudio.volume = .4;
+let audioBusy = false;
+function syncAudioButton() {
+  const playing = !themeAudio.paused;
+  $('sound').setAttribute('aria-pressed', String(playing));
+  $('sound').textContent = playing ? 'Музыка: вкл.' : 'Музыка: выкл.';
+}
+$('sound').addEventListener('click', async () => {
+  if (audioBusy) return;
+  audioBusy = true;
+  $('audio-status').hidden = true;
+  try {
+    if (themeAudio.paused) await themeAudio.play();
+    else themeAudio.pause();
+  } catch {
+    $('audio-status').textContent = 'Не удалось включить музыку. Попробуй ещё раз.';
+    $('audio-status').hidden = false;
+  } finally {
+    syncAudioButton(); audioBusy = false;
+  }
 });
-$('close-music').addEventListener('click', () => {
-  $('music-panel').hidden = true; $('music-frame').replaceChildren();
-  $('sound').setAttribute('aria-expanded', 'false'); $('sound').focus();
+themeAudio.addEventListener('play', syncAudioButton);
+themeAudio.addEventListener('pause', syncAudioButton);
+themeAudio.addEventListener('error', () => {
+  syncAudioButton();
+  $('audio-status').textContent = 'Не удалось загрузить музыку. Обнови страницу и попробуй ещё раз.';
+  $('audio-status').hidden = false;
 });
 $('bill').addEventListener('click', () => {
   $('bill-dialog').showModal();
