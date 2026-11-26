@@ -10,11 +10,16 @@ function addSeal(name) {
   const sealNames = { cipher: 'расшифруй записку', uv: 'прояви три слова', wish: 'выбери желание в портале Форда' };
   const remaining = Object.keys(sealNames).filter((key) => !found.has(key)).map((key) => sealNames[key]);
   $('progress-text').textContent = `Найдено печатей: ${found.size} из 3` + (remaining.length ? `. Осталось: ${remaining.join('; ')}.` : '.');
+  if (found.size < 3) {
+    $('lock-note').textContent = 'Письмо запечатано. Осталось: ' + remaining.join('; ') + '.';
+    $('open-letter').textContent = `Нужно найти печати: ${found.size} из 3`;
+  }
   chime();
   if (found.size === 3 && !letterOpen) {
     $('lock-note').textContent = 'Все печати на месте! Открой последнюю страницу — письмо с поздравлением.';
     $('letter-shortcut').hidden = false;
     $('open-letter').textContent = 'Прочитать поздравление';
+    $('open-letter').disabled = false;
     $('progress-text').textContent = 'Все три печати найдены! Поздравление ждёт ниже.';
   }
 }
@@ -91,6 +96,10 @@ document.querySelectorAll('[data-wish]').forEach((button) => {
   });
 });
 $('open-letter').addEventListener('click', () => {
+  if (found.size < 3) {
+    $('lock-note').textContent = 'Сначала найди все три печати. Подсказки — на доске расследования выше.';
+    return;
+  }
   letterOpen = true;
   $('final-lock').hidden = true;
   $('letter').hidden = false;
