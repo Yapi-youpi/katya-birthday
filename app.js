@@ -1,29 +1,8 @@
 'use strict';
 const found = new Set();
 let letterOpen = false;
-let audioContext;
-let musicTimer;
-let musicBus;
-let soundBusy = false;
-let nextStepTime = 0;
-let musicStep = 0;
-let soundEnabled = false;
 const $ = (id) => document.getElementById(id);
-
-function chime() {
-  if (!soundEnabled || !audioContext) return;
-  const now = audioContext.currentTime;
-  [523.25, 659.25, 783.99].forEach((frequency, index) => {
-    const oscillator = audioContext.createOscillator();
-    const gain = audioContext.createGain();
-    oscillator.type = 'sine'; oscillator.frequency.value = frequency;
-    gain.gain.setValueAtTime(0, now + index * .12);
-    gain.gain.linearRampToValueAtTime(.055, now + index * .12 + .03);
-    gain.gain.exponentialRampToValueAtTime(.001, now + index * .12 + .7);
-    oscillator.connect(gain).connect(audioContext.destination);
-    oscillator.start(now + index * .12); oscillator.stop(now + index * .12 + .8);
-  });
-}
+function chime() {}
 function addSeal(name) {
   if (found.has(name)) return;
   found.add(name);
@@ -61,12 +40,35 @@ $('cipher-form').addEventListener('submit', (event) => {
     $('answer').setAttribute('aria-invalid', 'true');
   }
 });
-$('uv').addEventListener('click', () => {
-  const active = $('uv').getAttribute('aria-pressed') !== 'true';
-  $('uv').setAttribute('aria-pressed', String(active));
-  $('uv').textContent = active ? 'Выключить УФ-фонарик' : 'Включить УФ-фонарик';
-  $('uv-sheet').classList.toggle('revealed', active);
-  if (active) { $('uv-result').textContent = 'Невидимое стало видимым. Вторая печать найдена.'; addSeal('uv'); }
+const scanned = new Set();
+let beamX = 50, beamY = 50;
+function scanAt(x, y) {
+  beamX = Math.max(0, Math.min(100, x)); beamY = Math.max(0, Math.min(100, y));
+  $('uv-sheet').style.setProperty('--beam-x', `${beamX}%`);
+  $('uv-sheet').style.setProperty('--beam-y', `${beamY}%`);
+  $('uv-sheet').classList.add('scanning');
+  document.querySelectorAll('.ink-clue').forEach((clue) => {
+    const near = Math.hypot(beamX - parseFloat(clue.style.left), beamY - parseFloat(clue.style.top)) < 15;
+    if (near) { scanned.add(clue.dataset.clue); clue.classList.add('discovered'); }
+  });
+  $('uv-result').textContent = `Проявлено слов: ${scanned.size} из 3`;
+  if (scanned.size === 3) {
+    $('uv-result').textContent = '«Доверяй своему чутью». Послание Форда восстановлено. Вторая печать твоя.';
+    $('uv-sheet').classList.add('solved'); addSeal('uv');
+  }
+}
+function pointerScan(event) {
+  const r = $('uv-sheet').getBoundingClientRect();
+  scanAt((event.clientX - r.left) / r.width * 100, (event.clientY - r.top) / r.height * 100);
+}
+$('uv-sheet').addEventListener('pointerdown', (event) => {
+  $('uv-sheet').setPointerCapture(event.pointerId); pointerScan(event);
+});
+$('uv-sheet').addEventListener('pointermove', pointerScan);
+$('uv-sheet').addEventListener('keydown', (event) => {
+  const moves = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, -5], ArrowDown: [0, 5] };
+  if (!moves[event.key]) return;
+  event.preventDefault(); scanAt(beamX + moves[event.key][0], beamY + moves[event.key][1]);
 });
 const wishes = {
   adventure: 'Координаты приняты: новые места, интересные знакомства и истории, которые хочется рассказывать.',
@@ -113,107 +115,55 @@ $('sky-button').addEventListener('click', () => {
   }
   chime(); setTimeout(() => { skyBusy = false; }, 5000);
 });
-// Original miniature in A minor: plucked arpeggios, a music-box melody,
-// changing harmonies and soft echoes. Every note decays to silence.
-const harmony = [[45, 52, 57, 60], [41, 48, 53, 57], [48, 55, 60, 64], [40, 47, 56, 59]];
-const melody = [
-  [81, null, 84, 83, 76, null, 79, null, 81, null, 88, 84, 83, null, 79, null],
-  [81, null, 84, 88, 86, null, 84, null, 81, null, 79, 77, 76, null, null, null],
-  [79, null, 84, 88, 86, null, 83, null, 79, null, 76, 79, 84, null, null, null],
-  [80, null, 83, 86, 88, null, 86, null, 83, null, 80, 76, 81, null, null, null]
-];
-function note(midi, time, duration, volume, timbre = 'sine') {
-  const oscillator = audioContext.createOscillator();
-  const envelope = audioContext.createGain();
-  oscillator.type = timbre;
-  oscillator.frequency.value = 440 * 2 ** ((midi - 69) / 12);
-  envelope.gain.setValueAtTime(0, time);
-  envelope.gain.linearRampToValueAtTime(volume, time + .012);
-  envelope.gain.exponentialRampToValueAtTime(.0001, time + duration);
-  oscillator.connect(envelope).connect(musicBus);
-  oscillator.start(time);
-  oscillator.stop(time + duration + .02);
-  oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
-}
-function scheduleMusic() {
-  if (!soundEnabled) return;
-  while (nextStepTime < audioContext.currentTime + .18) {
-    const phrase = Math.floor(musicStep / 16) % harmony.length;
-    const step = musicStep % 16;
-    const chord = harmony[phrase];
-    // An alternating pattern with space between the notes, never a held drone.
-    note(chord[[0, 2, 1, 3, 2, 1, 3, 2][step % 8]] + 12, nextStepTime, .7, .12, 'triangle');
-    if (step % 8 === 0) note(chord[0], nextStepTime, 1.2, .14);
-    const pitch = melody[phrase][step];
-    if (pitch !== null) {
-      note(pitch, nextStepTime, 1.15, .19);
-      note(pitch + 12, nextStepTime, .35, .025);
-    }
-    nextStepTime += 60 / 86 / 2;
-    musicStep++;
-  }
-}
-function prepareMusic() {
-  musicBus = audioContext.createGain();
-  musicBus.gain.value = .48;
-  const dry = audioContext.createGain(); dry.gain.value = .8;
-  musicBus.connect(dry).connect(audioContext.destination);
-  const delay = audioContext.createDelay(1); delay.delayTime.value = .43;
-  const feedback = audioContext.createGain(); feedback.gain.value = .27;
-  const wet = audioContext.createGain(); wet.gain.value = .25;
-  const filter = audioContext.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 2300;
-  musicBus.connect(delay); delay.connect(filter); filter.connect(wet).connect(audioContext.destination);
-  filter.connect(feedback).connect(delay);
-}
-$('sound').addEventListener('click', async () => {
-  if (soundBusy) return;
-  soundBusy = true;
-  const Audio = window.AudioContext || window.webkitAudioContext;
-  try {
-    if (!Audio) throw new Error('Audio unavailable');
-    if (!audioContext) { audioContext = new Audio(); prepareMusic(); }
-    if (!soundEnabled) {
-      await audioContext.resume();
-      soundEnabled = true;
-      nextStepTime = audioContext.currentTime + .05;
-      scheduleMusic();
-      musicTimer = setInterval(scheduleMusic, 60);
-    } else {
-      soundEnabled = false;
-      clearInterval(musicTimer);
-      await audioContext.suspend();
-    }
-    $('sound').setAttribute('aria-pressed', String(soundEnabled));
-    $('sound').textContent = soundEnabled ? 'Музыка: вкл.' : 'Музыка: выкл.';
-  } catch {
-    soundEnabled = false;
-    clearInterval(musicTimer);
-    $('sound').setAttribute('aria-pressed', 'false');
-    $('sound').textContent = 'Звук недоступен';
-  } finally { soundBusy = false; }
+
+$('sound').addEventListener('click', () => {
+  const opening = $('music-panel').hidden;
+  $('music-panel').hidden = !opening;
+  $('sound').setAttribute('aria-expanded', String(opening));
+  if (opening && !$('music-frame').firstChild) {
+    const frame = document.createElement('iframe');
+    frame.src = 'https://www.youtube-nocookie.com/embed/xr6WClFQfuY?rel=0';
+    frame.title = 'Gravity Falls Theme Song — Disney Channel Animation';
+    frame.allow = 'autoplay; encrypted-media; picture-in-picture';
+    frame.allowFullscreen = true;
+    frame.referrerPolicy = 'strict-origin-when-cross-origin';
+    $('music-frame').appendChild(frame);
+  } else if (!opening) $('music-frame').replaceChildren();
 });
-document.addEventListener('visibilitychange', async () => {
-  if (!soundEnabled || !audioContext) return;
-  clearInterval(musicTimer);
-  if (document.hidden) { await audioContext.suspend(); }
-  else {
-    await audioContext.resume();
-    nextStepTime = audioContext.currentTime + .05;
-    scheduleMusic(); musicTimer = setInterval(scheduleMusic, 60);
-  }
+$('close-music').addEventListener('click', () => {
+  $('music-panel').hidden = true; $('music-frame').replaceChildren();
+  $('sound').setAttribute('aria-expanded', 'false'); $('sound').focus();
 });
-const billLines = [
-  '«Всего-то подпись здесь…» Нет, Билл. Сегодня никаких сделок.',
-  'Билл обещал вечную вечеринку. Стэн уже продаёт билеты.',
-  'Странногеддон отменяется. У Кати день рождения.',
-  'Никому не доверяй. Кроме поздравлений. Этим можно.'
-];
-let billLine = 0;
 $('bill').addEventListener('click', () => {
-  $('bill-note').textContent = billLines[billLine++ % billLines.length];
-  chime();
+  $('bill-dialog').showModal();
 });
-$('waddles').addEventListener('click', () => {
-  $('waddles').textContent = '🐷 Пухля найден!';
-  $('waddles-note').textContent = 'Пухля съел праздничную улику. Мэйбл утверждает, что это был торт.';
+$('close-bill').addEventListener('click', () => $('bill-dialog').close());
+$('refuse-bill').addEventListener('click', () => {
+  $('bill-dialog').classList.add('defeated');
+  $('bill-dialog-text').textContent = 'Билл возмущён, но сделка сорвалась. Реальность в безопасности.';
+  $('bill-outcome').textContent = 'Подсказка от Форда: ищи невидимые чернила по всему листу. Никому не доверяй — кроме своего чутья.';
+  $('bill-note').textContent = 'Билл остался без сделки. Катя — без апокалипсиса. Отличный день.';
+});
+$('read-contract').addEventListener('click', () => {
+  $('bill-outcome').textContent = 'Пункт 666: Билл получает портал, торт и право переименовать вторник. Кажется, стоит отказаться.';
+});
+const hideMessages = {
+ box: 'В ящике только фальшивые усы Стэна. И счёт за торт.',
+ hat: 'Шляпа пуста. Подозрительно. Но хотя бы без демонов.',
+ book: '«Не кормить аномалии тортом». Кто-то явно не дочитал.',
+ portrait: 'Это нарисованный Пухля. Настоящий гораздо голоднее.',
+ sweater: 'Свитеры шевелятся. Кто-то розовый прячется за ними!'
+};
+document.querySelectorAll('[data-hide]').forEach((spot) => {
+ spot.addEventListener('click', () => {
+   spot.classList.add('searched');
+   $('pig-status').textContent = hideMessages[spot.dataset.hide];
+   if (spot.dataset.hide === 'sweater') $('pig-hideout').hidden = false;
+ });
+});
+$('catch-pig').addEventListener('click', () => {
+ $('pig-hideout').classList.add('caught');
+ $('pig-status').textContent = 'Пухля найден! Следы крема на пятачке объясняют исчезновение торта. Мэйбл благодарит за помощь.';
+ $('catch-pig').disabled = true;
+ $('waddles-note').textContent = 'Пухля уже найден. Торт, к сожалению, нет.';
 });
